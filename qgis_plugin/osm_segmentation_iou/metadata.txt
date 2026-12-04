@@ -6,7 +6,7 @@ version=0.1
 author=DannickB
 email=ti-dan98@hotmail.com
 
-about=Runs a segmentation model (buildings, water, roads) on an orthophoto exported as Z/X/Y tiles, rasterizes the OSM features of the same area, and computes the IoU of each tile. Outputs an IoU heatmap, the segmentation raster and the OSM mask raster. Requires the Python packages onnxruntime, rasterio, overpy and mercantile in QGIS's Python (see README.md).
+about=Runs a U-Net segmentation model (buildings, water, roads) on an orthophoto, given as a GeoTIFF (cut into tiles by the plugin) or a Z/X/Y tile folder, rasterizes the OpenStreetMap features of the same area (Overpass API or loaded OSM vector layers), and computes the IoU of each tile. Outputs an IoU heatmap, the segmentation raster and the OSM mask raster, with optional exports. On first use, the plugin offers to install the Python packages QGIS does not include (onnxruntime, rasterio, overpy, mercantile), for the current user, without administrator rights.
 
 tracker=http://bugs
 repository=http://repo

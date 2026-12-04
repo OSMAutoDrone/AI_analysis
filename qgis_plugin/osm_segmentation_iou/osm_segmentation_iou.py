@@ -4,14 +4,15 @@ import shutil
 import tempfile
 from datetime import datetime
 
-from qgis.core import QgsApplication, QgsProject, QgsSettings
+from qgis.core import Qgis, QgsApplication, QgsProject, QgsSettings
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import QAction, QMessageBox
 
-from .core.dependencies import install_command, missing_packages
+from .core.dependencies import install_command, missing_packages, refresh_import_paths
 from .osm_segmentation_iou_dialog import OSMSegmentationIoUDialog
 
 PLUGIN_DIR = os.path.dirname(__file__)
+TITLE = "OSM Segmentation IoU"
 MENU = "&OSM Segmentation IoU"
 SETTINGS_PREFIX = "osm_segmentation_iou/"
 DEFAULT_MODEL_PATH = os.path.join(PLUGIN_DIR, "models", "model.onnx")
@@ -27,6 +28,7 @@ class OSMSegmentationIoU:
         self.iface = iface
         self.dialog = None
         self.task = None
+        self.install_task = None
 
     def initGui(self):
         icon = QIcon(os.path.join(PLUGIN_DIR, "icon.png"))
@@ -40,11 +42,7 @@ class OSMSegmentationIoU:
     def open_dialog(self):
         missing = missing_packages()
         if missing:
-            QMessageBox.warning(
-                self.iface.mainWindow(), "OSM Segmentation IoU",
-                "Missing Python packages: " + ", ".join(missing) + "\n\n"
-                "Install them from the OSGeo4W Shell (run as administrator), then restart QGIS:\n\n"
-                + install_command(missing))
+            self._offer_dependency_install(missing)
             return
 
         if self.dialog is None:
@@ -58,6 +56,47 @@ class OSMSegmentationIoU:
         self.dialog.show()
         self.dialog.raise_()
         self.dialog.activateWindow()
+
+    def _offer_dependency_install(self, missing):
+        """Asks to install the missing packages, then installs them in the background."""
+        if self.install_task is not None:
+            self.iface.messageBar().pushInfo(TITLE, "The dependencies are still being installed...")
+            return
+        answer = QMessageBox.question(
+            self.iface.mainWindow(), TITLE,
+            "This plugin needs Python packages that QGIS does not include:\n"
+            + ", ".join(missing) + "\n\n"
+            "Install them now? This needs an internet connection and takes a few minutes. "
+            "They are installed for your Windows user only (no administrator rights needed).")
+        if answer != QMessageBox.Yes:
+            return
+
+        from .dependency_installer import DependencyInstallTask
+
+        self.install_task = DependencyInstallTask(missing, self._on_dependencies_installed)
+        QgsApplication.taskManager().addTask(self.install_task)
+        self.iface.messageBar().pushInfo(
+            TITLE, "Installing dependencies in the background (progress in the status bar)...")
+
+    def _on_dependencies_installed(self, task):
+        self.install_task = None
+        if task.error is not None:
+            QMessageBox.critical(
+                self.iface.mainWindow(), TITLE,
+                "The installation failed:\n\n" + task.error + "\n\n"
+                "Details: View > Panels > Log Messages, \"OSM Segmentation IoU\" tab.\n"
+                "You can also install them manually from the OSGeo4W Shell:\n\n"
+                + install_command(task.packages))
+            return
+
+        refresh_import_paths()
+        if missing_packages():
+            # Some compiled packages can only be loaded by a fresh QGIS process.
+            self.iface.messageBar().pushMessage(
+                TITLE, "Dependencies installed. Please restart QGIS to use the plugin.", Qgis.Success, 0)
+        else:
+            self.iface.messageBar().pushMessage(TITLE, "Dependencies installed.", Qgis.Success, 5)
+            self.open_dialog()
 
     def run_analysis(self):
         # Imported here: these modules need the packages checked in open_dialog.
@@ -133,7 +172,7 @@ class OSMSegmentationIoU:
             self.task.cancel()
 
     def on_task_finished(self, task):
-        from .output_layers import class_raster_layer, export_vector_layer, heatmap_layer
+        from .output_layers import class_raster_layer, heatmap_layer
 
         dialog = self.dialog
         dialog.set_running(False)
@@ -157,10 +196,12 @@ class OSMSegmentationIoU:
             group.addLayer(layer)
         dialog.log("Layers added to the project.")
 
-        self._export(task, layers[0], timestamp, export_vector_layer)
+        self._export(task, layers[0], timestamp)
         dialog.log("Done!")
 
-    def _export(self, task, heatmap, timestamp, export_vector_layer):
+    def _export(self, task, heatmap, timestamp):
+        from .output_layers import export_heatmap, save_raster_style
+
         dialog = self.dialog
         export_rasters = dialog.exportRastersCheckbox.isChecked()
         export_heatmap = dialog.exportHeatmapCheckbox.isChecked()
@@ -174,14 +215,16 @@ class OSMSegmentationIoU:
         os.makedirs(output_dir, exist_ok=True)
 
         if export_rasters:
-            for source, name in ((task.prediction_path, "segmentation"), (task.osm_path, "osm_mask")):
+            for source, name, title in ((task.prediction_path, "segmentation", "Segmentation"),
+                                        (task.osm_path, "osm_mask", "OSM mask")):
                 destination = os.path.join(output_dir, f"{name}_{timestamp}.tif")
                 shutil.copyfile(source, destination)
-                dialog.log(f"Saved: {destination}")
+                save_raster_style(destination, title)
+                dialog.log(f"Saved: {destination} (+ .qml style)")
 
         if export_heatmap:
             destination = os.path.join(output_dir, f"iou_heatmap_{timestamp}.gpkg")
-            error = export_vector_layer(heatmap, destination)
+            error = export_heatmap(heatmap, destination)
             dialog.log(f"Heatmap export failed: {error}" if error else f"Saved: {destination}")
 
     def _load_settings(self):

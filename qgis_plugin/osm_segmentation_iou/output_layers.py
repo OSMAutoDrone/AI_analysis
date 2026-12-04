@@ -1,4 +1,6 @@
 """Turns a PipelineResult into QGIS layers (rasters + IoU heatmap), with their styles and exports."""
+import os
+
 from osgeo import gdal, osr
 from qgis.core import (
     QgsFeature,
@@ -27,7 +29,12 @@ HEATMAP_OPACITY = 140  # 0-255
 
 
 def write_class_raster(array, bounds, path):
-    """Writes a class-index mosaic as a georeferenced, LZW-compressed GeoTIFF."""
+    """Writes a class-index mosaic as a georeferenced, LZW-compressed GeoTIFF.
+
+    A color table is embedded so the classes are visible in any viewer: the values are
+    only 0-3, which a grayscale viewer shows as black. TIFF palettes have no alpha, so the
+    background (class 0) stays black outside QGIS; save_raster_style makes it transparent in QGIS.
+    """
     height, width = array.shape
     left, bottom, right, top = bounds
     # Scoped exceptions: gdal.UseExceptions() would change GDAL's behavior for all of QGIS.
@@ -40,6 +47,11 @@ def write_class_raster(array, bounds, path):
         dataset.SetProjection(srs.ExportToWkt())
         band = dataset.GetRasterBand(1)
         band.SetNoDataValue(NODATA)
+        color_table = gdal.ColorTable()
+        for idx, (_, rgb) in enumerate(segmentation_metrics.CLASSES):
+            color_table.SetColorEntry(idx, (*rgb, 255))
+        band.SetRasterColorTable(color_table)
+        band.SetRasterColorInterpretation(gdal.GCI_PaletteIndex)
         band.WriteArray(array)
         dataset.FlushCache()
         dataset = None  # Closes the file.
@@ -105,10 +117,34 @@ def apply_heatmap_style(layer):
     layer.triggerRepaint()
 
 
-def export_vector_layer(layer, path):
-    """Saves a vector layer as GeoPackage; returns an error message or None."""
+def save_raster_style(path, name):
+    """Writes <raster>.qml next to an exported class raster.
+
+    QGIS loads a .qml with the same base name automatically, so the exported file opens
+    with the plugin's colors and a transparent background.
+    """
+    layer = class_raster_layer(path, name)
+    layer.saveNamedStyle(os.path.splitext(path)[0] + ".qml")
+
+
+def export_heatmap(layer, path):
+    """Saves the heatmap as GeoPackage, with its style; returns an error message or None.
+
+    The style is stored inside the GeoPackage as the default one, so the file opens
+    red-to-green in QGIS like the plugin's layer.
+    """
     options = QgsVectorFileWriter.SaveVectorOptions()
     options.driverName = "GPKG"
+    options.layerName = "iou_heatmap"
     error, message, _, _ = QgsVectorFileWriter.writeAsVectorFormatV3(
         layer, path, QgsProject.instance().transformContext(), options)
-    return None if error == QgsVectorFileWriter.NoError else message
+    if error != QgsVectorFileWriter.NoError:
+        return message
+
+    exported = QgsVectorLayer(f"{path}|layername=iou_heatmap", "IoU heatmap", "ogr")
+    apply_heatmap_style(exported)
+    style_error = exported.saveStyleToDatabase("default", "OSM Segmentation IoU heatmap", True, "")
+    # Recent QGIS versions return (success, message), older ones only the message.
+    if isinstance(style_error, tuple):
+        style_error = None if style_error[0] else style_error[1]
+    return f"heatmap saved, but not its style: {style_error}" if style_error else None
