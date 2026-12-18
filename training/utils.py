@@ -125,9 +125,14 @@ def np_to_tensor(img_np):
     return img_tensor
 
 def rgb_to_class(mask_rgb, color_map):
-    """
-    Convertit un masque RGB en indices de classes.
-    color_map: dict {(R,G,B): class_id}
+    """Converts an RGB mask to class indices.
+
+    Args:
+        mask_rgb: (H, W, 3) RGB mask.
+        color_map: {(R, G, B): class_id}.
+
+    Returns:
+        (H, W) int64 array of class indices.
     """
     mask_class = np.zeros(mask_rgb.shape[:2], dtype=np.int64)  # (H, W)
     for color, class_id in color_map.items():
@@ -139,10 +144,10 @@ def rgb_to_class(mask_rgb, color_map):
 
 
 def compute_iou(predicted_mask, ground_truth, device="cpu", num_classes=4):
-    """Convertit les masques en one-hot et réutilise MeanIoU."""
+    """Returns the MeanIoU of two (H, W) class-index masks, converted to one-hot."""
     ground_truth = torch.tensor(ground_truth).long()  # (H, W)
 
-    # Convertir en one-hot : (H, W) → (1, C, H, W)
+    # One-hot: (H, W) -> (1, C, H, W)
     pred_one_hot = torch.nn.functional.one_hot(predicted_mask.long(), num_classes)  # (H, W, C)
     pred_one_hot = pred_one_hot.permute(2, 0, 1).unsqueeze(0).float().to(device)  # (1, C, H, W)
 

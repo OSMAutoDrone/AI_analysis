@@ -4,7 +4,10 @@ import matplotlib.image as mpimg
 import keyboard
 import shutil
 import time
-base_path = r"./data/"
+from pathlib import Path
+
+# Resolved from this file, so the script works from any working directory.
+base_path = Path(__file__).resolve().parent.parent / "data"
 viz_path = os.path.join(base_path, 'base/viz')
 discarded_path = os.path.join(base_path, 'base/discarted')
 img_path = os.path.join(base_path, 'base/img')

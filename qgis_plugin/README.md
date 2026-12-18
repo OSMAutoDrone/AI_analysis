@@ -135,8 +135,8 @@ The plugin runs any ONNX model with:
 
 To try a model without redeploying, select its `.onnx` file in the dialog's *Model* field. To
 ship it with the plugin, replace `qgis_plugin/osm_segmentation_iou/models/model.onnx` and deploy
-again. `.onnx` files are ignored by `.gitignore`: commit a new model with
-`git add -f qgis_plugin/osm_segmentation_iou/models/model.onnx`.
+again. `.onnx` files are ignored by `.gitignore`: the model is not stored in the repository and
+is only distributed inside the plugin ZIP attached to each GitHub Release.
 
 A PyTorch checkpoint (`.pth`) from `training/` is converted with `tools/export_onnx.py`
 (`--checkpoint` and `--output` options). This script needs PyTorch and
@@ -145,7 +145,9 @@ segmentation-models-pytorch: run it in the training environment, not in the OSGe
 ```
 python tools/export_onnx.py --checkpoint training/UNet_Model_Output/<model>.pth
 ```
-It also checks that the ONNX model gives the same output as the checkpoint.
+It also checks that the ONNX model gives the same output as the checkpoint. If the model was
+trained on normalized images, the mean/std saved by `train.py` (`<model>_normalization.json`, next
+to the checkpoint) is built into the ONNX model, so its input stays RGB in `[0, 1]`.
 
 ### 5. Build the ZIP for users
 

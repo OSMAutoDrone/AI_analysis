@@ -1,10 +1,37 @@
-matplotlib==3.7.1
-numpy==1.24.2
-opencv-python==4.6.0.66
-scikit-image==0.20.0
-scipy==1.9.1
-segmentation-models-pytorch==0.3.2
-split-folders==0.5.1
-torch==1.13.1
-torchvision==0.14.1
-tqdm==4.65.0
+# Environment for training, dataset generation (tools/) and ONNX export.
+# Python 3.13; versions are the ones the project was last run with.
+#
+# PyTorch: for GPU training, install torch and torchvision first with the command given on
+# https://pytorch.org/get-started/locally/ (the project used the CUDA 12.6 builds), then:
+#     pip install -r training/requirements.txt
+
+# Training (training/)
+torch==2.10.0
+torchvision==0.25.0
+segmentation-models-pytorch==0.5.0
+timm==1.0.24
+albumentations==2.0.8
+opencv-python==4.13.0.90
+scikit-image==0.26.0
+numpy==2.4.1
+scipy==1.17.0
+matplotlib==3.10.8
+pillow==12.1.0
+tqdm==4.67.1
+split-folders==0.6.1
+
+# Dataset generation from OpenStreetMap (tools/auto_masking.py, tools/overpass_router.py)
+rasterio==1.5.0
+geopandas==1.1.2
+shapely==2.1.2
+pyproj==3.7.2
+overpy==0.7
+requests==2.32.5
+mercantile==1.2.1
+
+# ONNX export for the QGIS plugin (tools/export_onnx.py)
+onnx==1.23.2
+onnxruntime==1.31.0
+
+# Manual dataset review (tools/data_reviewer.py)
+keyboard==0.13.5

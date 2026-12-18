@@ -11,8 +11,10 @@ from pathlib import Path
 # This module is shared with the QGIS plugin, whose Python has no cv2, albumentations,
 # tqdm or matplotlib: those are imported only inside the functions that need them.
 
-base_data_path = r"./data/"
-DEFAULT_HIGHWAY_CLASSES_PATH = Path(__file__).resolve().parent.parent / "OSM-class-lists" / "highway.txt"
+# Paths are resolved from this file, so the scripts work from any working directory.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+base_data_path = PROJECT_ROOT / "data"
+DEFAULT_HIGHWAY_CLASSES_PATH = PROJECT_ROOT / "OSM-class-lists" / "highway.txt"
 OSM_COLUMNS = ['id', 'name', 'highway', 'amenity', 'building', 'natural', 'type']
 
 def road_masking(input_gdf, input_mask, highway_class_list, h, w, t):
@@ -209,10 +211,17 @@ def build_dataset():
     from PIL import Image
     from tqdm import tqdm
 
-    for d, p, f in os.walk(os.path.join(base_data_path, 'source')):
+    source_dir = base_data_path / "source"
+    img_dir = base_data_path / "base" / "img"
+    mask_dir = base_data_path / "base" / "mask"
+    viz_dir = base_data_path / "base" / "viz"
+    for output_dir in (img_dir, mask_dir, viz_dir):
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+    for d, p, f in os.walk(source_dir):
         for img in tqdm(f):
             print("Processing: ", img)
-            img_path = os.path.join(base_data_path, 'source', img)
+            img_path = source_dir / img
             mask, data, bounds = masking_pipeline(img_path)
             fig, axes = plt.subplots(1, 3, figsize=(18, 6.5))
 
@@ -248,13 +257,13 @@ def build_dataset():
             axes[2].axis("off")
 
             plt.tight_layout()
-            plt.savefig(os.path.join(base_data_path, 'base/viz', img.replace(".tif", ".png")))
+            plt.savefig(viz_dir / img.replace(".tif", ".png"))
             if data.dtype != np.uint8:
                 data = np.clip(data, 0, 255)
                 data = data.astype(np.uint8)
 
             Image.fromarray(data).save(
-                os.path.join(base_data_path, "base/img", img.replace(".tif", ".jpg")),
+                img_dir / img.replace(".tif", ".jpg"),
                 quality=95,
                 subsampling=0
             )
@@ -262,7 +271,7 @@ def build_dataset():
             mask_uint8 = mask.astype(np.uint8)
 
             Image.fromarray(mask_uint8).save(
-                os.path.join(base_data_path, "base/mask", img.replace(".tif", ".png"))
+                mask_dir / img.replace(".tif", ".png")
             )
 
             plt.close()

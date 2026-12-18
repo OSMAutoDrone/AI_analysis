@@ -7,10 +7,17 @@ import splitfolders
 import numpy as np
 import torch.optim as optim
 import segmentation_models_pytorch as smp
-import utils,engine,data_setup,predictions, validation
-import copy
+import utils,engine,data_setup,predictions
+import json
 
+from pathlib import Path
 from torch.optim import lr_scheduler
+
+# Resolved from this file, so the script works from any working directory.
+TRAINING_DIR = Path(__file__).resolve().parent
+DATA_DIR = TRAINING_DIR.parent / "data"
+MODEL_OUTPUT_DIR = TRAINING_DIR / "UNet_Model_Output"
+MODEL_NAME = "model_full_v02"
 
 
 if __name__ == "__main__":
@@ -25,27 +32,29 @@ if __name__ == "__main__":
     # Setup hyperparameters
     NUM_EPOCHS = 5
     BATCH_SIZE = 16
+    # Augmentations of data_setup.get_transforms; they also normalize the images with the
+    # training set's mean and std, which are then saved next to the model for the ONNX export.
+    USE_DATA_AUGMENTATION = False
 
     loss = []
     IoUs = []
 
-    data_dir = '../data/processed'
-    output_dir = "train_split/osm_only"
+    data_dir = str(DATA_DIR / "processed")
+    output_dir = str(TRAINING_DIR / "train_split" / "osm_only")
 
     # ---Train/Test split, uncomment if needed---
     # splitfolders.ratio(data_dir, output=output_dir, ratio=(0.8, 0.1, 0.1))
 
     
-    # Calculate the means and stds of the dataset
-    means, stds = data_setup.get_means_stds(output_dir=output_dir)
-
-    # Create data augmentation
-    data_augmentation = data_setup.get_transforms(means=means, stds=stds)
+    data_augmentation = None
+    if USE_DATA_AUGMENTATION:
+        means, stds = data_setup.get_means_stds(output_dir=output_dir)
+        data_augmentation = data_setup.get_transforms(means=means, stds=stds)
 
     # Create DataLoaders with help from data_setup.py
     dataloaders, dataset_sizes = data_setup.create_dataloaders(
         output_dir=output_dir,
-        data_augmentation=None, # Set to data_augmentation if you want to use it
+        data_augmentation=data_augmentation,
         batch_size=BATCH_SIZE
     )
 
@@ -69,11 +78,6 @@ if __name__ == "__main__":
     optimizer_UNet = optim.Adam(model.parameters(), lr=0.0005)
     exp_lr_scheduler_UNet = lr_scheduler.StepLR(optimizer_UNet, step_size=7, gamma=0.1)
 
-    checkpoint = torch.load("UNet_Model_Output/checkpoint/final_checkpoint_16.pth", map_location=device)
-    model.load_state_dict(checkpoint['model_state_dict'])
-    optimizer_UNet.load_state_dict(checkpoint['optimizer_state_dict'])
-    exp_lr_scheduler_UNet.load_state_dict(checkpoint['scheduler_state_dict'])
-
     # Trainer
     trainer = engine.Trainer(model=model,
                              dataloaders=dataloaders,
@@ -82,14 +86,18 @@ if __name__ == "__main__":
                              criterion=criterion_UNet, 
                              optimizer=optimizer_UNet,
                              scheduler=exp_lr_scheduler_UNet,
-                             save_dir="UNet_Model_Output",
+                             save_dir=str(MODEL_OUTPUT_DIR),
                              device=device,
                              save_checkpoint=True)
     print("Starting training...")
 
     ## Training process
     model_results = trainer.train_model()
-    trainer.save_best_model("model_full_v02")
+    trainer.save_best_model(MODEL_NAME)
+    if USE_DATA_AUGMENTATION:
+        # Read by tools/export_onnx.py, which builds the normalization into the ONNX model.
+        with open(MODEL_OUTPUT_DIR / f"{MODEL_NAME}_normalization.json", "w") as f:
+            json.dump({"mean": means.tolist(), "std": stds.tolist()}, f, indent=2)
 
     ## Evaluate the model
     outputs = predictions.evaluate_model(model=model, dataloaders=dataloaders['val'], 
@@ -97,6 +105,7 @@ if __name__ == "__main__":
                                          device=device)
 
     ## Display the predictions
+    (DATA_DIR / "results").mkdir(parents=True, exist_ok=True)
     images, masks = next(iter(dataloaders['test']))
     i = 0
     for idx in range(len(images)):
@@ -107,4 +116,4 @@ if __name__ == "__main__":
         ground_truth_mask = np.transpose(np.argmax(masks[idx], axis=0, keepdims=True))
         res = predictions.predict_mask(img=images, model=model, device=device)
         predicted_mask = np.transpose(np.argmax(res[idx].to('cpu'), axis=0, keepdims=True))
-        utils.display(path=f"../data/results/full_part02_{idx}", save=True, original_image=original_image, ground_truth_mask=ground_truth_mask, predicted_mask=predicted_mask)
+        utils.display(path=str(DATA_DIR / "results" / f"full_part02_{idx}"), save=True, original_image=original_image, ground_truth_mask=ground_truth_mask, predicted_mask=predicted_mask)

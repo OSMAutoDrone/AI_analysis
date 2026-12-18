@@ -1,7 +1,6 @@
 """
 Contains functions for training and testing a PyTorch model.
 """
-import shutil
 import torch
 import time
 import utils
@@ -23,8 +22,8 @@ class Trainer:
                  device: torch.device,
                  save_checkpoint = False):
 
-        if not os.path.exists(save_dir):
-            os.makedirs(save_dir)
+        # Checkpoints are written to save_dir/checkpoint/ during and at the end of training.
+        os.makedirs(os.path.join(save_dir, "checkpoint"), exist_ok=True)
         self.model = model
         self.checkpoint = save_checkpoint
         self.train_dataloader = dataloaders['train']

@@ -1,12 +1,24 @@
 """Background task running the pipeline, so QGIS stays responsive during inference."""
 import os
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 
-from qgis.core import QgsTask
+from qgis.core import Qgis, QgsMessageLog, QgsTask
 from qgis.PyQt.QtCore import pyqtSignal
 
 from .core.pipeline import Canceled, run_pipeline
 from .output_layers import write_class_raster
+
+# The pipeline runs in this single, long-lived Python thread rather than directly in the
+# QgsTask thread. In QGIS's Python, pyproj (also used by geopandas) crashes QGIS when it is
+# used from a second QgsTask thread (access violation, seen with QGIS 3.44 / pyproj 3.7):
+# keeping all pyproj calls in the same Python thread avoids it.
+_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="osm_segmentation_iou")
+
+
+def shutdown_worker():
+    """Stops the worker thread once its current job, if any, is done (plugin unload)."""
+    _WORKER.shutdown(wait=False)
 
 
 class SegmentationTask(QgsTask):
@@ -39,6 +51,10 @@ class SegmentationTask(QgsTask):
         self.osm_path = os.path.join(output_dir, "osm.tif")
 
     def run(self):
+        # Blocks this QgsTask thread until the pipeline ends in the worker thread.
+        return _WORKER.submit(self._run).result()
+
+    def _run(self):
         source = None
         try:
             source = self.source_factory()
@@ -63,4 +79,8 @@ class SegmentationTask(QgsTask):
                 source.close()
 
     def finished(self, succeeded):
-        self.on_finished(self)
+        # An exception escaping finished() (called by QGIS's C++ code) can crash QGIS.
+        try:
+            self.on_finished(self)
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(), "OSM Segmentation IoU", Qgis.Critical)

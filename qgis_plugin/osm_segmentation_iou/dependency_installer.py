@@ -1,6 +1,7 @@
 """Installs the missing Python packages from QGIS, so users never need the OSGeo4W Shell."""
 import subprocess
 import sys
+import traceback
 
 from qgis.core import Qgis, QgsMessageLog, QgsTask
 
@@ -48,4 +49,8 @@ class DependencyInstallTask(QgsTask):
         return True
 
     def finished(self, succeeded):
-        self.on_finished(self)
+        # An exception escaping finished() (called by QGIS's C++ code) can crash QGIS.
+        try:
+            self.on_finished(self)
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(), LOG_TAG, Qgis.Critical)

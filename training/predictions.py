@@ -2,7 +2,6 @@
 Utility functions to make predictions.
 """
 import torch
-import torch.nn.functional as F
 import numpy as np
 
 # Find the test iou of a target model

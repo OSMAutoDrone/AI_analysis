@@ -2,7 +2,7 @@ import overpy
 import requests
 from pyproj import Transformer
 import geopandas as gpd
-from shapely.geometry import LineString, Polygon, MultiPolygon
+from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union, polygonize
 from shapely.validation import make_valid
 import time
@@ -12,10 +12,12 @@ from pathlib import Path
 DEFAULT_QUERY_PATH = Path(__file__).resolve().parent.parent / "data" / "OSM_request.txt"
 
 # Tried in order; the next one is used when a server fails.
-# overpass-api.de rejected automated requests (HTTP 406/502) in October 2026.
+# In December 2026, kumi.systems returned an HTML error page, overpass-api.de rejected
+# automated requests (HTTP 406/502) and only maps.mail.ru answered.
 OVERPASS_URLS = [
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
 MAX_ATTEMPTS = 5
 FIRST_RETRY_DELAY_S = 2
@@ -138,7 +140,7 @@ def overpy_to_gdf(result):
             continue
 
         try:
-            # unary_union soude les segments, polygonize referme les anneaux
+            # unary_union joins the way segments, polygonize closes them into rings
             merged = unary_union(outer_lines)
             polys = list(polygonize(merged))
 
@@ -159,7 +161,7 @@ def overpy_to_gdf(result):
             })
 
         except Exception as e:
-            print(f"  ✗ Relation {relation.id} ignorée : {e}")
+            print(f"  Relation {relation.id} skipped: {e}")
     # 3. Create a GeoDataFrame
     gdf = gpd.GeoDataFrame(attributes, geometry=geometries, crs="EPSG:4326")
 

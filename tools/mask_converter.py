@@ -1,10 +1,22 @@
 import os
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
 
+# Resolved from this file, so the script works from any working directory.
+MASK_DIR = Path(__file__).resolve().parent.parent / "data" / "base" / "mask_modif"
+OUTPUT_DIR = MASK_DIR.parent / "mask_rgb"
+
 def class_to_rgb(mask_class, color_map):
-    """
-    color_map: dict {(R,G,B): [class_ids]}  ← format direct, pas d'inversion
+    """Converts a class-index mask to an RGB mask.
+
+    Args:
+        mask_class: (H, W) array of class indices.
+        color_map: {(R, G, B): [class indices drawn with this color]}.
+
+    Returns:
+        (H, W, 3) uint8 RGB mask.
     """
     mask_rgb = np.zeros((*mask_class.shape, 3), dtype=np.uint8)
     for color, class_ids in color_map.items():
@@ -13,7 +25,8 @@ def class_to_rgb(mask_class, color_map):
     return mask_rgb
 
 if __name__ == '__main__':
-    for d, r, f in os.walk('./data/base/mask_modif'):
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    for d, r, f in os.walk(MASK_DIR):
         for file in f:
             img = Image.open(os.path.join(d, file))
             mask_array = np.array(img)
@@ -24,4 +37,4 @@ if __name__ == '__main__':
                 (240, 30, 44): [3],  # Road
             }
             converted_mask = class_to_rgb(mask_array, inv_color_map)
-            Image.fromarray(converted_mask).save(os.path.join(d.replace("mask_modif", "mask_rgb"), file))
+            Image.fromarray(converted_mask).save(OUTPUT_DIR / file)

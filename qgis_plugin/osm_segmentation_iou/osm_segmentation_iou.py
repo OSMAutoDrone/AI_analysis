@@ -1,6 +1,7 @@
 """Plugin entry point: menu action, dialog wiring, and loading the results into the project."""
 import os
 import shutil
+import sys
 import tempfile
 from datetime import datetime
 
@@ -38,6 +39,10 @@ class OSMSegmentationIoU:
 
     def unload(self):
         self.iface.removePluginMenu(MENU, self.action)
+        # Only if an analysis was run: importing it would need the optional packages.
+        segmentation_task = sys.modules.get(f"{__package__}.segmentation_task")
+        if segmentation_task is not None:
+            segmentation_task.shutdown_worker()
 
     def open_dialog(self):
         missing = missing_packages()
@@ -204,8 +209,8 @@ class OSMSegmentationIoU:
 
         dialog = self.dialog
         export_rasters = dialog.exportRastersCheckbox.isChecked()
-        export_heatmap = dialog.exportHeatmapCheckbox.isChecked()
-        if not (export_rasters or export_heatmap):
+        export_heatmap_file = dialog.exportHeatmapCheckbox.isChecked()
+        if not (export_rasters or export_heatmap_file):
             return
 
         output_dir = dialog.outputFolderInput.text().strip()
@@ -222,7 +227,7 @@ class OSMSegmentationIoU:
                 save_raster_style(destination, title)
                 dialog.log(f"Saved: {destination} (+ .qml style)")
 
-        if export_heatmap:
+        if export_heatmap_file:
             destination = os.path.join(output_dir, f"iou_heatmap_{timestamp}.gpkg")
             error = export_heatmap(heatmap, destination)
             dialog.log(f"Heatmap export failed: {error}" if error else f"Saved: {destination}")

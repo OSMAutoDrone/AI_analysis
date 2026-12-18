@@ -1,6 +1,5 @@
 """
-Contains functionality for creating PyTorch DataLoaders for 
-v data.
+Contains functionality for creating PyTorch DataLoaders for the aerial image segmentation data.
 """
 import os
 import cv2
@@ -11,7 +10,7 @@ import numpy as np
 import albumentations as A
 
 from pathlib import Path
-from torchvision import datasets, transforms
+from torchvision import transforms
 from torch.utils.data import DataLoader
 from PIL import Image
 from enum import Enum
@@ -95,22 +94,23 @@ def one_hot_encode_masks(masks, num_classes):
 
     return encoded_image
 
-# Calculate the means and stds of the dataset
 def get_means_stds(output_dir):
+    """Returns the per-channel mean and std, in [0, 1], of the training images.
 
-    train_data = datasets.ImageFolder(root = output_dir+'/train', transform = transforms.ToTensor())
+    Only output_dir/train/img is read: the masks must not count in the image statistics.
+    """
+    image_dir = os.path.join(output_dir, 'train', 'img')
+    image_names = sorted(os.listdir(image_dir))
+    to_tensor = transforms.ToTensor()
 
     means = torch.zeros(3)
     stds = torch.zeros(3)
+    for image_name in image_names:
+        img = to_tensor(Image.open(os.path.join(image_dir, image_name)).convert('RGB'))
+        means += torch.mean(img, dim=(1, 2))
+        stds += torch.std(img, dim=(1, 2))
 
-    for img, label in train_data:
-        means += torch.mean(img, dim = (1,2))
-        stds += torch.std(img, dim = (1,2))
-
-        means /= len(train_data)
-        stds /= len(train_data)
-    
-    return means, stds
+    return means / len(image_names), stds / len(image_names)
 
 # Create data augmentation
 def get_transforms(means=None, stds=None):
@@ -163,7 +163,7 @@ class SemanticSegmentationDataset(torch.utils.data.Dataset):
         mask = skimage.io.imread(mask_name)
 
         # One-hot encoding
-        mask = one_hot_encode_masks(mask, 6)
+        mask = one_hot_encode_masks(mask, len(MaskColorMap))
 
         if self.transform is not None:
             transformed = self.transform(image=image, mask=mask)

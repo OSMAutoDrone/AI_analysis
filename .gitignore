@@ -6,7 +6,9 @@
 *.json
 *.xml
 __pycache__/
-/training
+# Training outputs (the training code itself is tracked).
+/training/UNet_Model_Output
+/training/train_split
 /BiSeNet-master
 /.idea
 
